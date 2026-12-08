@@ -1149,3 +1149,75 @@ class TestDetectRemoteControl:
         from ccgram.terminal_parser import detect_remote_control
 
         assert detect_remote_control([]) is False
+
+
+# ── Scrollback above Claude's prompt input box is never a menu ──────────
+
+_SEP = "─" * 60
+_IDLE_BOX = [
+    _SEP,
+    "❯ ",
+    _SEP,
+    "  ▌ vpn › Opus 5.5 › xhigh",
+    "  ⏵⏵ auto mode on (shift+tab to cycle)",
+]
+
+
+def test_echoed_prompt_over_a_numbered_list_is_not_a_menu() -> None:
+    """Claude echoes the user's message with ``❯``; a list in the answer below
+    it read as a selection menu, so messages from the app were refused."""
+    screen = [
+        "❯ Разблокировано. Проверь на панели живые профили",
+        "",
+        "● Готово:",
+        "  1. Мост в Гонконг идёт напрямую.",
+        "  2. Шаблоны Гонконга и Нигерии обновлены.",
+        "",
+        *_IDLE_BOX,
+    ]
+    assert extract_interactive_content(screen) is None
+
+
+def test_a_suggestion_in_the_prompt_is_not_a_menu() -> None:
+    screen = ["", _SEP, '❯ Try "fix lint errors"', _SEP, "  ▌ demo › Opus 5.5"]
+    assert extract_interactive_content(screen) is None
+
+
+def test_a_permission_prompt_under_old_scrollback_is_still_reported() -> None:
+    """No input box is drawn while a prompt is open, so the screen stays
+    interactive (which slice is quoted is the catch-all's older behaviour)."""
+    screen = [
+        "❯ earlier message",
+        "  1. an old list item",
+        _SEP,
+        " Create file",
+        " hello.txt",
+        "",
+        " Do you want to create hello.txt?",
+        " ❯ 1. Yes",
+        "   2. Yes, and switch to accept edits",
+        "   3. No",
+        "",
+        " Esc to cancel · Tab to amend",
+    ]
+    assert extract_interactive_content(screen) is not None
+
+
+def test_a_question_drawn_between_separators_is_still_found() -> None:
+    screen = [
+        _SEP,
+        " ☐ Color",
+        "",
+        "Which color do you like?",
+        "",
+        "❯ 1. Red",
+        "  2. Blue",
+        "  3. Type something.",
+        _SEP,
+        "  4. Chat about this",
+        "",
+        "Enter to select · ↑/↓ to navigate · Esc to cancel",
+    ]
+    result = extract_interactive_content(screen)
+    assert result is not None
+    assert "Which color do you like?" in result.content

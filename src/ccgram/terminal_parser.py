@@ -304,6 +304,40 @@ def _try_extract_bottom_up(lines: list[str]) -> InteractiveUIContent | None:
 # ── Public API ───────────────────────────────────────────────────────────
 
 
+# How far up from the bottom the prompt input box is looked for: a long
+# multi-line draft makes the box tall.
+_INPUT_BOX_SCAN = 40
+
+# An action hint anywhere on a row below a separator means a menu footer,
+# never the status rows under the prompt input box.
+_FOOTER_HINT_RE = re.compile(
+    r"(?i)\b(Esc to (cancel|exit)|Enter to (select|confirm|continue|submit|save))"
+)
+
+
+def _input_box_bottom(lines: list[str]) -> int | None:
+    """Index of the separator under Claude Code's prompt input box, if drawn.
+
+    Claude Code draws the input box — a separator, the ``❯`` prompt row
+    (continuation rows may follow) and a second separator, with only status
+    rows under it — whenever it waits for typed input, and hides it while a
+    menu, a question or a permission prompt is open. So a box at the bottom
+    means nothing above it is live.
+    """
+    floor = max(len(lines) - _INPUT_BOX_SCAN, 0)
+    for bottom in range(len(lines) - 1, floor - 1, -1):
+        if not _is_separator(lines[bottom]):
+            continue
+        if any(_FOOTER_HINT_RE.search(line) for line in lines[bottom + 1 :]):
+            return None
+        for top in range(bottom - 1, floor - 1, -1):
+            if _is_separator(lines[top]):
+                first = lines[top + 1] if top + 1 < bottom else ""
+                return bottom if first.lstrip().startswith("❯") else None
+        return None
+    return None
+
+
 def extract_interactive_content(
     pane_text: str | list[str],
     patterns: list[UIPattern] | None = None,
@@ -324,6 +358,13 @@ def extract_interactive_content(
         return None
 
     lines = pane_text if isinstance(pane_text, list) else pane_text.strip().split("\n")
+    box_bottom = _input_box_bottom(lines)
+    if box_bottom is not None:
+        # The prompt input is on screen, so no menu is open: what sits above
+        # it is scrollback, where a ``❯``-echoed prompt over a numbered list
+        # reads exactly like a selection menu. Only rows drawn below the box
+        # can still be live.
+        lines = lines[box_bottom + 1 :]
     for pattern in patterns or UI_PATTERNS:
         result = _try_extract(lines, pattern)
         if result:
