@@ -492,6 +492,47 @@ async def test_replaced_smaller_transcript_resumes_from_eof_no_replay(
     assert tracked.parsed_offset == session_file.stat().st_size
 
 
+async def test_switched_file_path_seeks_to_eof_without_replaying(tmp_path) -> None:
+    compact = tmp_path / "transcript.jsonl"
+    compact.write_text(
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"old"}]}}\n',
+        newline="\n",
+    )
+    full = tmp_path / "transcript_full.jsonl"
+    full.write_text(
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"old full body much longer than compact"}]}}\n'
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"second old entry"}]}}\n',
+        newline="\n",
+    )
+
+    state = MonitorState(state_file=tmp_path / "monitor_state.json")
+    state.update_session(
+        TrackedSession(
+            session_id="sess-switch",
+            file_path=str(compact),
+            last_byte_offset=compact.stat().st_size,
+        )
+    )
+    reader = TranscriptReader(state, IdleTracker())
+
+    messages = []
+    await reader._process_session_file("sess-switch", full, messages, window_id="@1")
+
+    assert messages == []
+    tracked = state.get_session("sess-switch")
+    assert tracked is not None
+    assert tracked.file_path == str(full)
+    assert tracked.last_byte_offset == full.stat().st_size
+    assert tracked.parsed_offset == full.stat().st_size
+
+    with full.open("a", newline="\n") as handle:
+        handle.write(
+            '{"type":"assistant","message":{"content":[{"type":"text","text":"brand new"}]}}\n'
+        )
+    await reader._process_session_file("sess-switch", full, messages, window_id="@1")
+    assert [msg.text for msg in messages] == ["brand new"]
+
+
 def _delivered_transcript(tmp_path):
     """A five-entry transcript whose every byte is already delivered."""
     history = "".join(

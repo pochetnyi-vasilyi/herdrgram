@@ -621,6 +621,31 @@ class TranscriptReader:
             else session.last_byte_offset
         )
 
+    async def _resolve_tracked_session(
+        self,
+        session_id: str,
+        file_path: Path,
+        provider: Any,
+    ) -> tuple[TrackedSession | None, bool]:
+        """Look up or adopt tracking state, re-seeding if the file path changed."""
+        tracked = self._state.get_session(session_id)
+        if tracked is None:
+            tracked = self._adopt_tracking_for_file(session_id, file_path)
+        if tracked is None or not tracked.file_path:
+            return tracked, False
+        try:
+            same_path = Path(tracked.file_path).resolve() == file_path.resolve()
+        except _PathResolveError:
+            same_path = tracked.file_path == str(file_path)
+        if same_path:
+            return tracked, False
+        if provider.capabilities.supports_incremental_read:
+            await self.seek_to_eof(session_id, file_path)
+            return tracked, True
+        self._pending_tools.pop(session_id, None)
+        self._startup_file_boundaries.pop(session_id, None)
+        return None, False
+
     async def _process_session_file(
         self,
         session_id: str,
@@ -630,11 +655,12 @@ class TranscriptReader:
         current_map: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         """Process a single session file for new messages."""
-        tracked = self._state.get_session(session_id)
         provider = _resolve_provider_for_file(window_id, file_path)
-
-        if tracked is None:
-            tracked = self._adopt_tracking_for_file(session_id, file_path)
+        tracked, handled = await self._resolve_tracked_session(
+            session_id, file_path, provider
+        )
+        if handled:
+            return
 
         if tracked is None:
             try:

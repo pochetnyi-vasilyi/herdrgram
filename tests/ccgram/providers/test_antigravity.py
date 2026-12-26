@@ -405,6 +405,38 @@ class TestAntigravityCwdMatching:
         assert event is not None
         assert event.session_id == "test-session-id"
 
+    def test_discover_transcript_prefers_full_over_compact(self, tmp_path, monkeypatch):
+        provider = AntigravityProvider()
+        data_root = tmp_path / ".gemini" / "antigravity-cli"
+        session_id = "c4186fac-9bf9-40d2-b655-02bdd21cf0dd"
+        session_dir = data_root / "brain" / session_id / ".system_generated" / "logs"
+        session_dir.mkdir(parents=True)
+        project = tmp_path / "project"
+        project.mkdir()
+
+        compact = session_dir / "transcript.jsonl"
+        compact.write_text(f'{{"cwd": "file://{project.resolve()}"}}\n')
+        monkeypatch.setattr("pathlib.Path.home", lambda: tmp_path)
+
+        # Fallback to transcript.jsonl when transcript_full.jsonl is absent.
+        event_compact = provider.discover_transcript(str(project), "shared:@0")
+        assert event_compact is not None
+        assert event_compact.transcript_path == str(compact)
+
+        # Prefer transcript_full.jsonl via brain scan and via last_conversations.json.
+        full = session_dir / "transcript_full.jsonl"
+        full.write_text(f'{{"cwd": "file://{project.resolve()}"}}\n')
+        event_full_scan = provider.discover_transcript(str(project), "shared:@0")
+        assert event_full_scan is not None
+        assert event_full_scan.transcript_path == str(full)
+
+        cache = data_root / "cache" / "last_conversations.json"
+        cache.parent.mkdir()
+        cache.write_text(json.dumps({str(project): session_id}))
+        event_full_cached = provider.discover_transcript(str(project), "shared:@0")
+        assert event_full_cached is not None
+        assert event_full_cached.transcript_path == str(full)
+
 
 class TestAntigravityResumeAndContinue:
     def test_resume_launch_args(self):
@@ -568,11 +600,13 @@ class TestAntigravityDetectionAndYolo:
 
     def test_transcript_path_detection(self):
         path1 = "/Users/user/.gemini/antigravity-cli/brain/123/.system_generated/logs/transcript.jsonl"
+        path1_full = "/Users/user/.gemini/antigravity-cli/brain/123/.system_generated/logs/transcript_full.jsonl"
         path2 = "/Users/user/.config/antigravity/brain/123/.system_generated/logs/transcript.jsonl"
         path3 = (
             "/Users/user/.antigravity/brain/123/.system_generated/logs/transcript.jsonl"
         )
         assert detect_provider_from_transcript_path(path1) == "antigravity"
+        assert detect_provider_from_transcript_path(path1_full) == "antigravity"
         assert detect_provider_from_transcript_path(path2) == "antigravity"
         assert detect_provider_from_transcript_path(path3) == "antigravity"
         assert (

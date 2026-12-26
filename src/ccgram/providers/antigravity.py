@@ -4,7 +4,7 @@ Antigravity CLI is an AI coding agent surface with directory-scoped sessions,
 JSONL transcript logs, custom step index / timestamp fields, and tool calls.
 
 Transcript format:
-  - Location: ``~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript.jsonl``
+  - Location: ``~/.gemini/antigravity-cli/brain/<conversation-id>/.system_generated/logs/transcript_full.jsonl`` (falling back to ``transcript.jsonl``)
   - Entries: ``{"step_index": 0, "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": "...", "content": "..."}``
   - Assistant responses: ``{"step_index": 1, "source": "MODEL", "type": "PLANNER_RESPONSE", ...}``
 """
@@ -33,6 +33,7 @@ from ccgram.tool_format import format_tool_line
 
 _TRANSCRIPT_MAX_AGE_SECS = 120.0
 _MAX_CWD_SCAN_LINES = 30
+_TRANSCRIPT_FILENAMES = ("transcript_full.jsonl", "transcript.jsonl")
 
 # Antigravity CLI known slash commands
 _ANTIGRAVITY_BUILTINS: dict[str, str] = {
@@ -288,7 +289,12 @@ def _read_last_conversations(brain_dir: Path) -> dict[str, str]:
 
 
 def _conversation_transcript(brain_dir: Path, session_id: str) -> Path:
-    return brain_dir / session_id / ".system_generated" / "logs" / "transcript.jsonl"
+    logs_dir = brain_dir / session_id / ".system_generated" / "logs"
+    for filename in _TRANSCRIPT_FILENAMES:
+        candidate = logs_dir / filename
+        if candidate.is_file():
+            return candidate
+    return logs_dir / _TRANSCRIPT_FILENAMES[-1]
 
 
 def _read_antigravity_workspace_cwd(
@@ -343,7 +349,7 @@ def _collect_brain_candidates(
         if not conversation_dir.is_dir():
             continue
         session_id = conversation_dir.name
-        log_file = conversation_dir / ".system_generated" / "logs" / "transcript.jsonl"
+        log_file = _conversation_transcript(brain_dir, session_id)
         if not log_file.is_file():
             continue
         try:

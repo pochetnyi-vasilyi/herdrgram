@@ -432,6 +432,9 @@ async def _find_and_register_transcript(
         ):
             return
 
+        if identity.session_id == event.session_id and transcript_path_str:
+            replay_from_start = False
+
         session_map_sync.register_hookless_session(
             window_id=window_id,
             session_id=event.session_id,

@@ -103,6 +103,45 @@ async def test_a_resumed_transcript_is_bound_without_replaying_it(tmp_path) -> N
     )
 
 
+async def test_switching_transcript_path_for_same_session_does_not_replay_from_start(
+    tmp_path,
+) -> None:
+    now = time.time()
+    compact = tmp_path / "transcript.jsonl"
+    compact.write_text("{}\n")
+    full = _transcript(tmp_path, began=now - 30, written=now - 5)
+
+    existing = identity_state.IdentityProjection(
+        window_id="w1",
+        cwd="/repo",
+        session_id="s1",
+        transcript_path=str(compact),
+        provider_name="antigravity",
+        window_name="agent",
+        approval_mode="default",
+    )
+    provider = MagicMock()
+    provider.discover_transcript.return_value = SessionStartEvent(
+        session_id="s1", cwd="/repo", transcript_path=str(full), window_key="herdr:w1"
+    )
+    sync = MagicMock()
+    with (
+        patch(f"{MODULE}._agent_started_at", AsyncMock(return_value=now - 60)),
+        patch(f"{MODULE}._session_id_already_bound", return_value=False),
+        patch(f"{MODULE}.session_map_sync", sync),
+    ):
+        await discovery._find_and_register_transcript(
+            "w1", existing, [("antigravity", provider)], pane_alive=True
+        )
+
+    assert sync.write_hookless_session_map.call_args.kwargs["transcript_path"] == str(
+        full
+    )
+    assert (
+        sync.write_hookless_session_map.call_args.kwargs["replay_from_start"] is False
+    )
+
+
 async def test_unknown_agent_start_keeps_binding_the_newest_transcript(
     tmp_path,
 ) -> None:
