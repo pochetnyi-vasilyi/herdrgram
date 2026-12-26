@@ -513,12 +513,14 @@ async def test_switched_file_path_seeks_to_eof_without_replaying(tmp_path) -> No
             last_byte_offset=compact.stat().st_size,
         )
     )
-    reader = TranscriptReader(state, IdleTracker())
+    retired: list[str] = []
+    reader = TranscriptReader(state, IdleTracker(), on_session_retired=retired.append)
 
     messages = []
     await reader._process_session_file("sess-switch", full, messages, window_id="@1")
 
     assert messages == []
+    assert retired == ["sess-switch"]
     tracked = state.get_session("sess-switch")
     assert tracked is not None
     assert tracked.file_path == str(full)

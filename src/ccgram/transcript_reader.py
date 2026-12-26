@@ -584,6 +584,8 @@ class TranscriptReader:
         except OSError:
             return None
         self._state.cancel_skip(session_id)
+        if self._on_session_retired is not None:
+            self._on_session_retired(session_id)
         self._state.update_session(
             TrackedSession(
                 session_id=session_id,
@@ -642,6 +644,8 @@ class TranscriptReader:
         if provider.capabilities.supports_incremental_read:
             await self.seek_to_eof(session_id, file_path)
             return tracked, True
+        if self._on_session_retired is not None:
+            self._on_session_retired(session_id)
         self._pending_tools.pop(session_id, None)
         self._startup_file_boundaries.pop(session_id, None)
         return None, False
