@@ -142,6 +142,43 @@ async def test_switching_transcript_path_for_same_session_does_not_replay_from_s
     )
 
 
+async def test_upgrades_existing_bound_antigravity_compact_transcript_even_when_stale(
+    tmp_path,
+) -> None:
+    now = time.time()
+    compact = tmp_path / "transcript.jsonl"
+    compact.write_text("{}\n")
+    full = tmp_path / "transcript_full.jsonl"
+    full.write_text("{}\n")
+    # Older than agent start time (e.g. resumed session without a new turn yet).
+    os.utime(full, (now - 86400, now - 86400))
+
+    existing = identity_state.IdentityProjection(
+        window_id="w1",
+        cwd="/repo",
+        session_id="s1",
+        transcript_path=str(compact),
+        provider_name="antigravity",
+        window_name="agent",
+        approval_mode="default",
+    )
+    provider = MagicMock()
+    provider.discover_transcript.return_value = None
+    sync = MagicMock()
+    with patch(f"{MODULE}.session_map_sync", sync):
+        await discovery._find_and_register_transcript(
+            "w1", existing, [("antigravity", provider)], pane_alive=True
+        )
+
+    provider.discover_transcript.assert_not_called()
+    assert sync.write_hookless_session_map.call_args.kwargs["transcript_path"] == str(
+        full
+    )
+    assert (
+        sync.write_hookless_session_map.call_args.kwargs["replay_from_start"] is False
+    )
+
+
 async def test_unknown_agent_start_keeps_binding_the_newest_transcript(
     tmp_path,
 ) -> None:

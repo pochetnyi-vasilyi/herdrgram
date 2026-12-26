@@ -361,6 +361,42 @@ def _resolve_providers_to_try(
     ]
 
 
+async def _upgrade_antigravity_compact_transcript(
+    window_id: str,
+    identity: identity_state.IdentityProjection,
+) -> bool:
+    """Upgrade an already-bound Antigravity ``transcript.jsonl`` to ``transcript_full.jsonl``."""
+    if (
+        identity.provider_name != "antigravity"
+        or not identity.session_id
+        or not identity.transcript_path
+    ):
+        return False
+    compact = Path(identity.transcript_path)
+    if compact.name != "transcript.jsonl":
+        return False
+    full = compact.with_name("transcript_full.jsonl")
+    if not await asyncio.to_thread(full.is_file):
+        return False
+    session_map_sync.register_hookless_session(
+        window_id=window_id,
+        session_id=identity.session_id,
+        cwd=identity.cwd,
+        transcript_path=str(full),
+        provider_name="antigravity",
+    )
+    await asyncio.to_thread(
+        session_map_sync.write_hookless_session_map,
+        window_id=window_id,
+        session_id=identity.session_id,
+        cwd=identity.cwd,
+        transcript_path=str(full),
+        provider_name="antigravity",
+        replay_from_start=False,
+    )
+    return True
+
+
 async def _find_and_register_transcript(
     window_id: str,
     identity: identity_state.IdentityProjection,
@@ -377,6 +413,8 @@ async def _find_and_register_transcript(
     began after the agent started is that agent's new session from its first
     line, so it is read from the start instead of from its current end.
     """
+    if await _upgrade_antigravity_compact_transcript(window_id, identity):
+        return
     window_key = f"{session_map_prefix()}{window_id}"
 
     transcript_path_str = (
